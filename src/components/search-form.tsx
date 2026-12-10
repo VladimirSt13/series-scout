@@ -1,5 +1,11 @@
-import { useId, useState, type FormEvent } from 'react'
-import { Search } from 'lucide-react'
+import {
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react'
+import { Search, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -12,6 +18,7 @@ type SearchFormProps = {
 
 export function SearchForm({ onSearch, onClear }: SearchFormProps) {
   const [query, setQuery] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
   const hintId = useId()
   const trimmedQuery = query.trim()
   const isEmpty = trimmedQuery === ''
@@ -27,17 +34,50 @@ export function SearchForm({ onSearch, onClear }: SearchFormProps) {
     if (value.trim() === '') onClear?.()
   }
 
+  function clear() {
+    setQuery('')
+    onClear?.()
+    inputRef.current?.focus()
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    // During IME composition, Escape only cancels the composition.
+    if (event.nativeEvent.isComposing) return
+    if (event.key === 'Escape' && query !== '') {
+      event.preventDefault()
+      clear()
+    }
+  }
+
   return (
     <form role="search" onSubmit={handleSubmit} className="flex gap-2">
-      <Input
-        type="search"
-        name="q"
-        value={query}
-        onChange={(event) => handleChange(event.target.value)}
-        placeholder="Show name…"
-        aria-label="Show name"
-        autoComplete="off"
-      />
+      <div className="relative flex-1">
+        <Input
+          ref={inputRef}
+          type="search"
+          name="q"
+          value={query}
+          onChange={(event) => handleChange(event.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder="Show name…"
+          aria-label="Show name"
+          autoComplete="off"
+          // Hide the native × of type="search": the form has its own clear button.
+          className="pr-9 [&::-webkit-search-cancel-button]:appearance-none"
+        />
+        {query !== '' && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={clear}
+            aria-label="Clear search"
+            className="absolute inset-y-0 right-0.5 my-auto"
+          >
+            <X aria-hidden="true" />
+          </Button>
+        )}
+      </div>
       {/* aria-disabled instead of disabled keeps the button in the tab order. */}
       <Button
         type="submit"

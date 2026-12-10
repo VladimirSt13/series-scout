@@ -46,6 +46,13 @@ function errorMessage(error: unknown): string {
     : 'Something went wrong. Try again.'
 }
 
+/** "1 show" / "2 shows", or "1 result for “…”" / "2 results for “…”". */
+function countLabel(count: number, query: string | null): string {
+  if (query)
+    return `${count} ${count === 1 ? 'result' : 'results'} for “${query}”`
+  return `${count} ${count === 1 ? 'show' : 'shows'}`
+}
+
 function statusMessage(
   query: string | null,
   results: ResultsState,
@@ -63,8 +70,10 @@ function statusMessage(
   if (count === 0) {
     return query ? `No shows found for “${query}”.` : 'No shows found.'
   }
-  if (results.reachedEnd) return `${count} shows. No more shows to load.`
-  return query ? `${count} results for “${query}”` : `${count} shows`
+  if (results.reachedEnd) {
+    return `${countLabel(count, null)}. No more shows to load.`
+  }
+  return countLabel(count, query)
 }
 
 type ShowResultsProps = {
@@ -192,15 +201,18 @@ export function ShowResults({ query, onStatusChange }: ShowResultsProps) {
           </AlertDescription>
         </Alert>
       ) : results.shows.length === 0 ? (
-        <p className="text-muted-foreground">
-          {query ? `No shows found for “${query}”.` : 'No shows found.'}
-        </p>
+        <div className="py-10 text-center">
+          <h2 className="font-heading text-lg font-medium">No shows found</h2>
+          {query && (
+            <p className="mt-1 text-muted-foreground">
+              Nothing matches “{query}”. Check the spelling or try another name.
+            </p>
+          )}
+        </div>
       ) : (
         <section aria-label={query ? 'Search results' : 'Show catalog'}>
           <p className="mb-4 text-sm text-muted-foreground">
-            {query
-              ? `${results.shows.length} results for “${query}”`
-              : `${results.shows.length} shows`}
+            {countLabel(results.shows.length, query)}
           </p>
           <ul className={GRID_CLASS}>
             {results.shows.map((show) => (

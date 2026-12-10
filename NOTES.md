@@ -158,3 +158,84 @@ User decisions:
 - «Load more» uses an `AbortController`. It is aborted when a new search remounts `ShowResults`.
 - End of the catalog: a visible message and a live-region text («N shows. No more shows to load.»).
 - Long catalogs: grid items have `content-visibility: auto`. React Compiler already memoizes `summaryToText` per card (checked in the compiled output). No virtualization, to avoid a new layer.
+
+## Feature 2
+
+### Prompt
+
+Додай над каталогом поле пошуку за назвою серіалу (з можливістю очистити запит, усі тексти в інтерфейсі — англійською мовою).
+Якщо пошук іде через API, використай наявну функцію запиту з файлу клієнта/сервісу TVMaze (або розшир її за потреби, узгодивши зі мною).
+Коли нічого не знайдено, сторінка показує повідомлення про це.
+Готово, коли сторінка показує відфільтровані/знайдені картки серіалів, коли результати є, та зрозуміле повідомлення про відсутність збігів (і початковий каталог або коректний стан після очищення поля), коли результатів немає; перевіряється запуском dev-сервера, візуальним оглядом у браузері, тестуванням пошуку за існуючою назвою, за неіснуючим запитом та очищенням пошуку, а також перевіркою станів завантаження і помилки.
+Перевір результат у браузері: покажи, що перевірив, що побачив і чого не перевірив.
+Якщо в консолі є помилки, наведи їх.
+Перед планом спитай мене про все, що незрозуміло.
+Після затвердження плану спершу створи в NOTES.md розділ «Feature 2» з підрозділами Prompt, Plan changes і Plan.
+У Prompt встав цей промпт без змін.
+У Plan changes перелічи українською, що я просив змінити в плані, або напиши None.
+У Plan встав затверджений план без змін, тільки зроби його заголовки на три рівні нижчими.
+
+### Plan changes
+
+None
+
+### Plan
+
+#### Plan: clearable show search above the catalog
+
+##### Context
+
+Feature 1 already has most of this feature:
+
+- The search form is above the catalog (`src/App.tsx`, `src/components/search-form.tsx`).
+- The search uses the existing API function `searchShows` (`src/lib/tvmaze.ts`). It needs no change.
+- Loading, error and "no results" states exist in `src/components/show-results.tsx`.
+- When the input becomes empty, `onClear` returns the catalog.
+
+Missing:
+
+- A visible clear control. Now only Chrome's built-in × of `type="search"` clears the query, and other browsers may not show it.
+- The "no results" message is one grey line without a hint.
+
+All UI text stays in English.
+
+##### Steps
+
+1. Write the `Feature 2` section in `NOTES.md` (Prompt, Plan changes, Plan), as the prompt requires.
+2. `src/components/search-form.tsx`:
+   - Wrap the `Input` in a `relative flex-1` container.
+   - Add a "Clear search" button inside the right edge of the input: shadcn `Button` `variant="ghost"` `size="icon-sm"`, lucide `X` icon (`aria-hidden`), `aria-label="Clear search"`, `type="button"`. It is shown only when the input has text.
+   - Click: set the query to `''`, call `onClear`, and move focus back to the input (`useRef`).
+   - Escape in the input does the same (only when the input has text).
+   - Hide the native Chrome × (`[&::-webkit-search-cancel-button]:appearance-none`) so there are not two × buttons. Add right padding to the input so text does not go under the button.
+   - Props and the submit behaviour stay the same.
+3. `src/components/show-results.tsx`, empty search result:
+   - Replace the single line with a small block: title "No shows found" and the text "Nothing matches “{query}”. Check the spelling or try another name."
+   - The live-region text stays "No shows found for “…”.".
+4. `src/lib/tvmaze.ts`: no change.
+
+##### Verification
+
+- `npm run lint`, `npm run build`, `npm run format:check`.
+- No test framework in the project, so no automated tests.
+- `npm run dev`, then in Chrome (Claude in Chrome):
+  - Search for an existing name ("girls"): search result cards replace the catalog.
+  - Search for a nonexistent query ("zzzxqqq"): the "No shows found" message.
+  - Clear with the × button: the catalog returns, the input is empty and focused. The same with Escape and with deleting the text by hand.
+  - Only one × is visible in the input.
+  - Loading state: patch `window.fetch` with a 5 s delay, submit a search → skeletons.
+  - Error state: patch `window.fetch` to return 500, submit a search → error alert; restore `fetch`, click "Try again" → cards.
+  - Read the browser console and report errors.
+- Not checked: other browsers (Firefox, Safari); screen-reader announcements by a real screen reader.
+
+##### Decisions made without asking
+
+- The search still starts on the Search button or Enter, not on every keystroke. This keeps the number of TVMaze requests low (the API limits the rate).
+- After clearing, the catalog loads page 1 again (current behaviour). Pages loaded with "Load more" are not kept. Keeping them needs a change in how `App` mounts `ShowResults`.
+- No "Clear search" button inside the "no results" message. The × in the input is enough, and a second button would need the query state to move from `SearchForm` to `App`.
+- No change to the TVMaze client.
+
+### Changes after code review
+
+- Escape does not clear the query during IME composition (`event.nativeEvent.isComposing`). It only cancels the composition.
+- Counts use the singular for one item: "1 show", "1 result for “…”" (`countLabel` in `show-results.tsx`). The visible count and the live-region text both use it. This bug existed before Feature 2.
