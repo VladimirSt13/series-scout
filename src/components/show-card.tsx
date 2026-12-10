@@ -13,7 +13,8 @@ function Poster({ show }: { show: Show }) {
     return (
       <div className="flex aspect-2/3 flex-col items-center justify-center gap-2 bg-muted text-muted-foreground">
         <Tv aria-hidden="true" className="size-10" />
-        <span className="text-xs">No poster</span>
+        {/* muted-foreground on muted is below 4.5:1 in the light theme. */}
+        <span className="text-xs text-foreground">No poster</span>
       </div>
     )
   }
@@ -48,7 +49,7 @@ export function ShowCard({ show }: { show: Show }) {
             <>
               <Star
                 aria-hidden="true"
-                className="size-4 fill-amber-400 text-amber-400"
+                className="size-4 fill-rating text-rating"
               />
               <span>
                 <span className="sr-only">Rating: </span>

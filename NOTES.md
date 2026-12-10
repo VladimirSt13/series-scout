@@ -239,3 +239,98 @@ All UI text stays in English.
 
 - Escape does not clear the query during IME composition (`event.nativeEvent.isComposing`). It only cancels the composition.
 - Counts use the singular for one item: "1 show", "1 result for “…”" (`countLabel` in `show-results.tsx`). The visible count and the live-region text both use it. This bug existed before Feature 2.
+
+## Feature 3
+
+### Prompt
+
+Додай перемикач світлої і темної теми (з урахуванням системної теми prefers-color-scheme за замовчуванням, якщо користувач ще не робив вибір, та використанням семантичних CSS-змінних/токенів Tailwind і shadcn/ui без захардкоджених кольорів; усі тексти/підписи перемикача — англійською мовою).
+Вибрана тема зберігається після перезавантаження сторінки (через localStorage та синхронізується з класом на <html> і властивістю color-scheme, без миготіння світлої теми при старті, якщо обрана темна).
+Готово, коли у світлій та темній темах усі елементи інтерфейсу (фон сторінки, картки, поле пошуку, кнопки, тексти, рамки, стани завантаження та помилки) мають достатній контраст і виглядають узгоджено без «битих» кольорів, перемикач доступний з клавіатури та має коректний aria-label, а після перезавантаження сторінки обрана тема зберігається одразу при першому рендері; перевіряється запуском dev-сервера, візуальним оглядом обох тем у браузері, перемиканням режимів, перезавантаженням сторінки з перевіркою збереження стану та відсутності FOUC, а також перевіркою через build і lint.
+Перевір результат у браузері: покажи, що перевірив, що побачив і чого не перевірив.
+Якщо в консолі є помилки, наведи їх.
+Перед планом спитай мене про все, що незрозуміло.
+Після затвердження плану спершу створи в NOTES.md розділ «Feature 3» з підрозділами Prompt, Plan changes і Plan.
+У Prompt встав цей промпт без змін.
+У Plan changes перелічи українською, що я просив змінити в плані, або напиши None.
+У Plan встав затверджений план без змін, тільки зроби його заголовки на три рівні нижчими.
+
+### Plan changes
+
+None
+
+### Plan
+
+#### Plan: light/dark theme toggle
+
+##### Context
+
+Now the theme follows only the OS setting: `src/index.css` uses `@custom-variant dark (@media (prefers-color-scheme: dark))` and a `@media` block with the dark tokens. The user cannot choose a theme. We need a toggle that:
+
+- uses the system theme (`prefers-color-scheme`) until the user makes a choice;
+- saves the choice in `localStorage` and applies it to `<html>` (class `dark` + `color-scheme`) before the first paint, so there is no flash of the light theme;
+- uses only semantic tokens (shadcn CSS variables / Tailwind theme colors), no hard-coded colors;
+- is keyboard-accessible, has a correct `aria-label`, and all its text is in English.
+
+User decisions:
+
+- One icon button (Sun/Moon) that switches light ↔ dark. No "System" option in the UI; the system theme applies only while nothing is saved.
+- The rating star gets a new semantic token `--rating` instead of `fill-amber-400 text-amber-400`.
+
+##### Steps
+
+1. Write the `Feature 3` section in `NOTES.md` (Prompt, Plan changes, Plan), as the prompt requires.
+2. `src/index.css`:
+   - Change the dark variant to class-based: `@custom-variant dark (&:where(.dark, .dark *));`.
+   - `:root` gets `color-scheme: light;` (instead of `light dark`).
+   - Replace `@media (prefers-color-scheme: dark) { :root { … } }` with `.dark { color-scheme: dark; …same tokens… }`. Token values do not change.
+   - Add `--rating` to `:root` (amber-600, `oklch(0.666 0.179 58.318)`, ≥ 3:1 on white for an icon) and to `.dark` (amber-400, `oklch(0.828 0.189 84.429)`), and `--color-rating: var(--rating);` in `@theme inline`.
+3. `index.html`: a small inline blocking `<script>` in `<head>` (before the module script):
+   - read `localStorage.getItem('theme')` in `try/catch` (storage can be blocked);
+   - if it is `'light'` or `'dark'`, use it; else use `matchMedia('(prefers-color-scheme: dark)').matches`;
+   - `document.documentElement.classList.toggle('dark', isDark)` and `document.documentElement.style.colorScheme = isDark ? 'dark' : 'light'`.
+     This runs before the first paint, so a saved dark theme shows immediately.
+4. New `src/lib/theme.ts` (shared logic for React):
+   - `type Theme = 'light' | 'dark'`, `THEME_STORAGE_KEY = 'theme'` (comment: must match the inline script in `index.html`).
+   - `getStoredTheme(): Theme | null`, `getSystemTheme(): Theme`, `applyTheme(theme)` (class + `color-scheme`), `saveTheme(theme)` (`try/catch`).
+5. New `src/components/theme-toggle.tsx`:
+   - Initial state is read from `<html>` (`classList.contains('dark')`), so it always matches what the inline script set.
+   - shadcn `Button` `variant="ghost"` `size="icon"`, `type="button"`, lucide `Moon` in light theme / `Sun` in dark theme (`aria-hidden`).
+   - `aria-label` and `title` describe the action: "Switch to dark theme" / "Switch to light theme".
+   - Click: apply the other theme, save it, update state.
+   - While nothing is saved, a `matchMedia` `change` listener (in `useEffect`, cleaned up) follows OS changes live. After the user's choice, OS changes are ignored.
+6. `src/App.tsx`: the header becomes `flex items-start justify-between gap-4`; `<ThemeToggle />` on the right of the title block.
+7. `src/components/show-card.tsx`: the star uses `fill-rating text-rating`.
+8. Visual audit of both themes in the browser (step "Verification"). If some element has low contrast or a broken color, fix it with existing tokens and list it in "Changes during implementation".
+
+##### Verification
+
+- `npm run lint`, `npm run build`, `npm run format:check`.
+- No test framework in the project, so no automated tests.
+- `npm run dev`, then in Chrome (Claude in Chrome), for both themes:
+  - screenshots of the page: background, cards, posters/fallback, badges, search input, buttons (Search, Clear, Load more), texts, borders, footer link;
+  - loading state (patch `window.fetch` with a delay → skeletons) and error state (patch `fetch` to return 500 → destructive alert) in both themes;
+  - contrast: read computed colors of main text pairs (foreground/background, muted-foreground on card/muted, destructive text) with JS and compute the ratio;
+  - keyboard: Tab to the toggle, Enter and Space switch the theme, focus ring is visible; `aria-label` checked with `read_page`;
+  - reload: after choosing dark, reload → `<html class="dark">` and `color-scheme: dark`; the same for light; check `localStorage.theme`;
+  - FOUC: check that `<html>` already has the `dark` class when the first module script runs (the inline script runs first), and take a screenshot right after reload;
+  - read the browser console and report errors.
+- Not checked automatically: the system theme default with a real OS dark/light switch (the extension cannot emulate `prefers-color-scheme`; the user can check it with DevTools → Rendering → "Emulate CSS prefers-color-scheme" after `localStorage.removeItem('theme')`); a true frame-by-frame FOUC check (the user can use DevTools → Performance with CPU throttling); other browsers; real screen readers.
+
+##### Decisions made without asking
+
+- The `aria-label` names the action ("Switch to dark theme"), not the state, and there is no `aria-pressed`; a label that changes together with `aria-pressed` would be read in a confusing way.
+- Without a saved choice, the page follows OS theme changes live; after a click, the choice is fixed.
+- The theme logic is in a small module + inline script, not a React context: only one component uses it. No new dependency (no `next-themes`).
+- The storage key is `theme`.
+
+### Changes during implementation
+
+- "No poster" text in the poster fallback uses `text-foreground`. `muted-foreground` on `muted` was 4.39:1 in the light theme (below 4.5:1 for small text). The icon stays muted.
+
+### Changes after code review
+
+- Blocked storage: `saveTheme` also keeps the choice in memory (`chosenTheme` in `src/lib/theme.ts`). An OS theme change no longer undoes the user's choice when `localStorage` cannot be written.
+- Tabs stay in sync: `ThemeToggle` listens to the `storage` event. A choice saved or removed in another tab applies at once, and the button label follows it.
+- On mount, `ThemeToggle` applies the effective theme once. This catches an OS theme change between the inline script and the React mount.
+- No `matchMedia` (some webviews and test environments): the inline script and `getSystemTheme` fall back to light, and the inline script cannot throw.
