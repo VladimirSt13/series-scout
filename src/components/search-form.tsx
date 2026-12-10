@@ -34,8 +34,8 @@ export function SearchForm({ onSearch, onClear }: SearchFormProps) {
         name="q"
         value={query}
         onChange={(event) => handleChange(event.target.value)}
-        placeholder="Назва серіалу…"
-        aria-label="Назва серіалу"
+        placeholder="Show name…"
+        aria-label="Show name"
         autoComplete="off"
       />
       {/* aria-disabled instead of disabled keeps the button in the tab order. */}
@@ -46,10 +46,10 @@ export function SearchForm({ onSearch, onClear }: SearchFormProps) {
         className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-primary"
       >
         <Search aria-hidden="true" data-icon="inline-start" />
-        Шукати
+        Search
       </Button>
       <span id={hintId} className="sr-only">
-        Введіть назву серіалу, щоб почати пошук
+        Enter a show name to search
       </span>
     </form>
   )

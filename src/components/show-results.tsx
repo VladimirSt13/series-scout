@@ -1,0 +1,262 @@
+import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { AlertCircle, Loader2 } from 'lucide-react'
+
+import { ShowCard } from '@/components/show-card'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import {
+  fetchShowsPage,
+  searchShows,
+  TvmazeError,
+  type Show,
+} from '@/lib/tvmaze'
+
+const GRID_CLASS = 'grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4'
+const SKELETON_COUNT = 8
+/**
+ * The browser skips layout and paint for cards far outside the viewport,
+ * so a long catalog stays fast after many "Load more" clicks.
+ */
+const CARD_ITEM_CLASS =
+  '[content-visibility:auto] [contain-intrinsic-size:auto_480px]'
+
+type ResultsState =
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  | {
+      status: 'success'
+      shows: Show[]
+      nextPage: number
+      hasMore: boolean
+      /** True after "Load more" found no more pages. */
+      reachedEnd: boolean
+    }
+
+type LoadMoreState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+
+function errorMessage(error: unknown): string {
+  return error instanceof TvmazeError
+    ? error.message
+    : 'Something went wrong. Try again.'
+}
+
+function statusMessage(
+  query: string | null,
+  results: ResultsState,
+  loadMore: LoadMoreState,
+): string {
+  if (results.status === 'loading') return 'Loading shows…'
+  if (results.status === 'error') {
+    return `Couldn't load shows. ${results.message}`
+  }
+  if (loadMore.status === 'loading') return 'Loading more shows…'
+  if (loadMore.status === 'error') {
+    return `Couldn't load more shows. ${loadMore.message}`
+  }
+  const count = results.shows.length
+  if (count === 0) {
+    return query ? `No shows found for “${query}”.` : 'No shows found.'
+  }
+  if (results.reachedEnd) return `${count} shows. No more shows to load.`
+  return query ? `${count} results for “${query}”` : `${count} shows`
+}
+
+type ShowResultsProps = {
+  /** `null` shows the catalog; a string shows search results. */
+  query: string | null
+  /**
+   * Receives a short text about the current state. The parent writes it
+   * into a live region that does not remount, so screen readers announce it.
+   */
+  onStatusChange: (message: string) => void
+}
+
+/**
+ * Give this component a new `key` for every new search, so its state resets.
+ */
+export function ShowResults({ query, onStatusChange }: ShowResultsProps) {
+  const [results, setResults] = useState<ResultsState>({ status: 'loading' })
+  const [loadMore, setLoadMore] = useState<LoadMoreState>({ status: 'idle' })
+  /** Changes on "Try again", so the effect runs the request again. */
+  const [attempt, setAttempt] = useState(0)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const endRef = useRef<HTMLParagraphElement>(null)
+  const loadMoreController = useRef<AbortController | null>(null)
+
+  const message = statusMessage(query, results, loadMore)
+
+  useEffect(() => {
+    onStatusChange(message)
+  }, [message, onStatusChange])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const request = query
+      ? searchShows(query, controller.signal)
+      : fetchShowsPage(0, controller.signal)
+
+    request
+      .then((shows) =>
+        setResults({
+          status: 'success',
+          shows,
+          nextPage: 1,
+          hasMore: query === null && shows.length > 0,
+          reachedEnd: false,
+        }),
+      )
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return
+        setResults({ status: 'error', message: errorMessage(error) })
+      })
+
+    return () => controller.abort()
+  }, [query, attempt])
+
+  // Cancel a running "Load more" request when a new search replaces this component.
+  useEffect(() => () => loadMoreController.current?.abort(), [])
+
+  function retry() {
+    setResults({ status: 'loading' })
+    setAttempt((value) => value + 1)
+    // The focused "Try again" button disappears; keep focus in the results area.
+    containerRef.current?.focus({ preventScroll: true })
+  }
+
+  async function handleLoadMore() {
+    if (results.status !== 'success' || loadMore.status === 'loading') return
+    const page = results.nextPage
+    const controller = new AbortController()
+    loadMoreController.current = controller
+    setLoadMore({ status: 'loading' })
+    try {
+      const shows = await fetchShowsPage(page, controller.signal)
+      const reachedEnd = shows.length === 0
+      flushSync(() => {
+        setResults((prev) =>
+          prev.status === 'success'
+            ? {
+                ...prev,
+                shows: [...prev.shows, ...shows],
+                nextPage: page + 1,
+                hasMore: !reachedEnd,
+                reachedEnd,
+              }
+            : prev,
+        )
+        setLoadMore({ status: 'idle' })
+      })
+      // The focused "Load more" button is gone; move focus to the end message.
+      if (reachedEnd) endRef.current?.focus()
+    } catch (error) {
+      if (controller.signal.aborted) return
+      setLoadMore({ status: 'error', message: errorMessage(error) })
+    }
+  }
+
+  return (
+    <div ref={containerRef} tabIndex={-1} className="mt-6 outline-none">
+      {results.status === 'loading' ? (
+        <section aria-busy="true" aria-label="Loading shows">
+          <ul aria-hidden="true" className={GRID_CLASS}>
+            {Array.from({ length: SKELETON_COUNT }, (_, index) => (
+              <li key={index}>
+                <Card className="h-full pt-0">
+                  <Skeleton className="aspect-2/3 w-full rounded-none" />
+                  <CardContent className="flex flex-col gap-2">
+                    <Skeleton className="h-5 w-3/4" />
+                    <Skeleton className="h-4 w-1/2" />
+                    <Skeleton className="h-4 w-1/4" />
+                    <Skeleton className="h-5 w-2/3" />
+                  </CardContent>
+                </Card>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : results.status === 'error' ? (
+        <Alert variant="destructive">
+          <AlertCircle aria-hidden="true" />
+          <AlertTitle>Couldn't load shows</AlertTitle>
+          <AlertDescription>
+            <p>{results.message}</p>
+            <Button variant="outline" className="mt-2" onClick={retry}>
+              Try again
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : results.shows.length === 0 ? (
+        <p className="text-muted-foreground">
+          {query ? `No shows found for “${query}”.` : 'No shows found.'}
+        </p>
+      ) : (
+        <section aria-label={query ? 'Search results' : 'Show catalog'}>
+          <p className="mb-4 text-sm text-muted-foreground">
+            {query
+              ? `${results.shows.length} results for “${query}”`
+              : `${results.shows.length} shows`}
+          </p>
+          <ul className={GRID_CLASS}>
+            {results.shows.map((show) => (
+              <li key={show.id} className={CARD_ITEM_CLASS}>
+                <ShowCard show={show} />
+              </li>
+            ))}
+          </ul>
+
+          {loadMore.status === 'error' && (
+            <Alert variant="destructive" className="mt-6">
+              <AlertCircle aria-hidden="true" />
+              <AlertTitle>Couldn't load more shows</AlertTitle>
+              <AlertDescription>
+                <p>{loadMore.message}</p>
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {results.hasMore && (
+            <div className="mt-6 flex justify-center">
+              <Button
+                variant="outline"
+                size="lg"
+                onClick={handleLoadMore}
+                aria-disabled={loadMore.status === 'loading'}
+              >
+                {loadMore.status === 'loading' ? (
+                  <>
+                    <Loader2
+                      aria-hidden="true"
+                      data-icon="inline-start"
+                      className="animate-spin"
+                    />
+                    Loading…
+                  </>
+                ) : loadMore.status === 'error' ? (
+                  'Try again'
+                ) : (
+                  'Load more'
+                )}
+              </Button>
+            </div>
+          )}
+
+          {results.reachedEnd && (
+            <p
+              ref={endRef}
+              tabIndex={-1}
+              className="mt-6 text-center text-sm text-muted-foreground outline-none"
+            >
+              You've reached the end of the catalog.
+            </p>
+          )}
+        </section>
+      )}
+    </div>
+  )
+}
