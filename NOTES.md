@@ -437,3 +437,127 @@ User decisions:
 - Screen readers: the extras section has a short live-region text (`role="status"`): "Loading cast and seasons…", "Cast and seasons loaded." or the error. The cast list itself is not in a live region, so it is not read aloud.
 - Repeated genres are removed (`new Set`) in the dialog and on the card, so React keys are unique. The card bug existed before Feature 4.
 - `formatDate` hides dates that do not exist, such as "2013-02-30". `Date.UTC` used to roll them over to the next month.
+
+## Feature 5
+
+### Prompt
+
+одай панель фільтрації та сортування каталогу серіалів поруч із полем пошуку (використовуй наявні компоненти UI, типи шоу та стан каталогу в проєкті; стилізація — Tailwind CSS та компоненти shadcn/ui в обох темах, усі тексти та підписи — англійською мовою).
+Реалізуй фільтри за:
+— жанром (genres, наприклад, випадаючий список або мультиселект на основі доступних жанрів із завантажених даних);
+— статусом (status, наприклад, All, Running, Ended, To Be Determined / наявні статуси);
+— мовою (language, наприклад, All та унікальні мови з поточного набору шоу).
+Додай окремий випадаючий список сортування з готовими пунктами:
+— за замовчуванням (Default);
+— за рейтингом (rating.average): Rating: High to Low та Rating: Low to High;
+— за назвою (name): Name: A–Z та Name: Z–A;
+— за роком прем'єри (premiered): Premiered: Newest та Premiered: Oldest.
+Забезпеч сумісну роботу пошуку, фільтрів і сортування (фільтрація та сортування коректно застосовуються як до початкового каталогу, так і до результатів пошуку), додай кнопку скидання активних фільтрів і сортування (Reset), а для серіалів без рейтингу, дати прем'єри чи мови коректно обробляй null при сортуванні та фільтрації без помилок (елементи без значення мають потрапляти в кінець списку). Коли за вибраною комбінацією фільтрів і пошуку нічого не знайдено, показуй зрозуміле повідомлення про відсутність результатів із можливістю швидко скинути фільтри.
+Готово, коли користувач може фільтрувати серіали за жанром, статусом і мовою, вибирати сортування з окремого випадаючого списку (за рейтингом, назвою або роком прем'єри в обох напрямках), комбінувати фільтри з пошуком, скидати їх однією кнопкою та бачити коректний empty state при нульовому результаті (без падінь через null у рейтингу чи даті прем'єри та в обох темах); перевіряється запуском dev-сервера, візуальним оглядом у браузері, тестуванням кожного фільтра, усіх пунктів сортування, їх комбінації з пошуком, порожнього результату, кнопки скидання та прогоном build і lint.
+Перевір результат у браузері: покажи, що перевірив, що побачив і чого не перевірив.
+Якщо в консолі є помилки, наведи їх.
+Перед планом спитай мене про все, що незрозуміло.
+Після затвердження плану спершу створи в NOTES.md розділ «Feature 5» з підрозділами Prompt, Plan changes і Plan.
+У Prompt встав цей промпт без змін.
+У Plan changes перелічи українською, що я просив змінити в плані, або напиши None.
+У Plan встав затверджений план без змін, тільки зроби його заголовки на три рівні нижчими.
+
+### Plan changes
+
+None
+
+### Plan
+
+#### Plan: filter and sort panel for the show catalog
+
+##### Context
+
+The page shows the catalog (`GET /shows?page=N`, 250 per page, «Load more») or search results (`GET /search/shows`, up to 10). Both are loaded in `src/components/show-results.tsx`; `App` remounts it with a new `key` for every search. There is no way to filter or sort the shows. We need a filter panel (genre, status, language), a separate sort dropdown, a Reset button, and a clear empty state. Everything must work together with search, handle `null` values, and look right in both themes. All UI text is in English.
+
+User decisions:
+
+- Filters and sort apply only to the shows that are already loaded. No extra requests. «Load more» stays and adds new shows into the filtered list.
+- Genre is a multi-select. Several genres match with OR (the show has at least one of them).
+- Filters and sort survive a new search and clearing the search. They are stored in the URL query string, so they also survive a reload.
+
+##### Steps
+
+1. Write the `Feature 5` section in `NOTES.md` (Prompt, Plan changes, Plan), as the prompt requires.
+2. Add shadcn components: `npx shadcn@latest add select dropdown-menu label` → `src/components/ui/{select,dropdown-menu,label}.tsx`. They use the installed `radix-ui` package; no new npm package is expected. If the CLI wants to add one, I stop and ask. The `cn` import is changed to `from 'cn'`, like in the other `ui` files.
+3. New `src/lib/show-filters.ts` (pure functions, no React):
+   - `type ShowFilters = { genres: string[]; status: string | null; language: string | null }`, `DEFAULT_FILTERS`.
+   - `type SortKey = 'default' | 'rating-desc' | 'rating-asc' | 'name-asc' | 'name-desc' | 'premiered-desc' | 'premiered-asc'` and `SORT_OPTIONS` with labels: "Default", "Rating: High to Low", "Rating: Low to High", "Name: A–Z", "Name: Z–A", "Premiered: Newest", "Premiered: Oldest".
+   - `filterShows(shows, filters)`: genre — OR over `show.genres`; status/language — exact match. A show with `null` status/language or no genres does not match an active filter of that kind, and always matches "All".
+   - `sortShows(shows, sort)`: returns a new array (stable sort, ties keep API order). `rating?.average`, `premiered` (valid `YYYY-MM-DD` only) and an empty `name` count as missing. Missing values go to the end in both directions. Names compare with `localeCompare('en', { sensitivity: 'base', numeric: true })`.
+   - `getFilterOptions(shows)`: sorted unique genres, statuses and languages (nulls skipped).
+   - `hasActiveFilters(filters, sort)`.
+   - `readFilterState(search: string)` / `writeFilterState(filters, sort)`: URL params `genre` (repeated), `status`, `language`, `sort`. Unknown `sort` values and empty values are ignored. Writing uses `history.replaceState` and keeps other params; default values are removed from the URL.
+4. New `src/components/filter-panel.tsx`, a toolbar (`role="group"`, `aria-label="Filter and sort shows"`), wraps on small screens:
+   - Genre: `DropdownMenu` with an outline `Button` trigger ("Genre" / "Genre: Drama" / "Genres: 2", `ChevronDown` icon) and `DropdownMenuCheckboxItem` per genre. The menu stays open while the user checks items. A "Clear genres" item when some are selected.
+   - Status: `Select` with "All statuses" + statuses from the data.
+   - Language: `Select` with "All languages" + languages from the data.
+   - Sort: `Select` with the 7 sort options, `ArrowUpDown` icon, visually separated from the filters.
+   - Each control has a visible `Label`.
+   - Selected values that are missing in the current data (for example after a new search) are added to the options, so the triggers still show them.
+   - Radix `Select` cannot use `''` as a value, so "All" uses the sentinel value `all`.
+   - "Reset" button (`ghost`, `RotateCcw` icon). It uses `aria-disabled` (as the Search button) when nothing is active; it resets filters and sort, not the search query.
+   - Only semantic tokens, no hard-coded colors.
+5. `src/App.tsx`:
+   - State `filters` and `sort`, initialized from the URL (`readFilterState(window.location.search)`); an effect writes them back with `writeFilterState`.
+   - Pass `filters`, `sort`, `onFiltersChange`, `onSortChange`, `onReset` to `ShowResults`. The state lives in `App`, so a remount of `ShowResults` for a new search keeps it.
+6. `src/components/show-results.tsx`:
+   - Render `<FilterPanel>` at the top, directly under the search form, in all states (options are empty while loading or after an error).
+   - `visibleShows = sortShows(filterShows(results.shows, filters), sort)`; the options come from `getFilterOptions(results.shows)`.
+   - Count label: "N shows" without active filters; "3 of 250 shows" / "2 of 10 results for “…”" with active filters or sort. The live-region text uses the same label, so filter changes are announced.
+   - Empty state when the loaded list is not empty but nothing matches: heading "No shows match your filters", text "Try other filters or reset them." (with the query when there is one), and a "Reset filters" button. After the click, focus moves to the results container (the button disappears). In the catalog, «Load more» stays visible under this message, so the user can load more shows to search in.
+   - The existing "No shows found" state (search with zero API results) stays as is.
+   - «Load more», the end message and the details dialog keep working on the filtered list.
+
+##### Verification
+
+- `npm run lint`, `npm run build`, `npm run format:check`.
+- No test framework in the project, so no automated tests. The sort and filter logic is checked in the browser.
+- `npm run dev`, then in Chrome (Claude in Chrome), in light and dark themes:
+  - Each filter: genre (one and two genres → OR), status, language; check the cards with JS (every visible card matches).
+  - All 7 sort options: read the order of names/ratings/years from the cards with JS; shows without rating or premiere date are at the end in both directions.
+  - Combination with search ("girls" and others): filters apply to the results; clear the search → the filters stay and apply to the catalog.
+  - Empty state: a combination with no match → message + "Reset filters"; the click restores all cards. Also the toolbar Reset button.
+  - «Load more» with an active filter adds only matching shows.
+  - URL: the params change with the filters; reload → the same filters and sort; Reset removes them.
+  - Keyboard: Tab through the controls, open and use them with the keyboard; focus ring visible.
+  - Screenshots of the panel, the dropdowns and the empty state in both themes.
+  - Read the browser console and report errors.
+- Not checked: other browsers, touch devices, real screen readers.
+
+##### Decisions made without asking
+
+- The panel is rendered inside `ShowResults`, right under the search form, so the filter options come from the loaded data without passing them up to `App`.
+- "Premiered" sorts by the full date, not only the year; the year order is the same, and ties inside a year are ordered.
+- The URL is updated with `replaceState`, so filter changes do not add Back-button steps. The search query is not put in the URL (not requested).
+- An unknown genre/status/language from the URL is kept and shown as selected; it gives the "No shows match your filters" state instead of being silently dropped.
+- Status options come from the data, not from a fixed list, so only real statuses are offered.
+
+### Changes during implementation
+
+- The genre trigger shows "All genres", the genre name, or "N genres" (not "Genre: Drama" / "Genres: 2"), because the visible label "Genre" is already above it.
+- The `ArrowUpDown` icon is in the "Sort by" label, not inside the select trigger: inside the trigger it pushed the value away from the left edge.
+
+### Changes after user feedback
+
+- Premiere year filter: two selects, "Premiered from" and "Premiered to" (inclusive). Years come from the loaded shows. "From" offers only years up to "To", and "To" only years from "From". URL params `from` and `to`; a reversed range in the URL is swapped. Shows without a valid `premiered` do not match an active year range.
+- Search with more than 10 results: TVMaze `/search/shows` returns at most 10 results and has no paging. In search mode, "Load more" now looks through the catalog (`/shows?page=N`) and adds shows whose name contains the query (case- and diacritics-insensitive), without duplicates. One click checks catalog pages until it finds a new match, up to 5 pages (1250 shows). A hint under the results explains the limit and shows how many catalog shows were checked, or that the last click found no new matches. On an error, the progress is kept, and "Try again" continues from the failed page.
+- A search with zero API results now also shows "Load more".
+
+### Changes after code review
+
+- Status and language select items use a `value:` prefix. A URL value such as `?status=all` no longer collides with the "All" item; it is shown as the selected filter, so the cause of an empty result is visible.
+- "Load more" waits so that two requests start at least 500 ms apart, also across quick clicks. This keeps the search-mode catalog scan below the TVMaze rate limit (about 20 requests per 10 s).
+- The count uses "N of M" only when a filter is active. A sort alone shows "N shows" (this changes the earlier plan decision).
+- When the filters hide all shows, the status message still says "No more shows to load." or "No new matches…".
+- Search mode counts the catalog shows actually received, not pages × 250 (pages can hold fewer shows).
+- The text for one result: "The only result for “…” does not match the selected filters."
+- Filter options that are kept only because they are selected are sorted with the same collator as the others (`compareText`).
+
+### Search "Load more" removed
+
+- At the user's request, search mode has no "Load more" again: a search shows only the (up to 10) TVMaze results. The catalog scan, its hint text, the request gap and `nameMatchesQuery` were removed. The catalog "Load more" works as before.

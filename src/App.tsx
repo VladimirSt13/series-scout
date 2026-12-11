@@ -1,8 +1,15 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { SearchForm } from '@/components/search-form'
 import { ShowResults } from '@/components/show-results'
 import { ThemeToggle } from '@/components/theme-toggle'
+import {
+  DEFAULT_FILTERS,
+  DEFAULT_SORT,
+  readFilterState,
+  writeFilterState,
+  type FilterState,
+} from '@/lib/show-filters'
 
 type Search = {
   query: string
@@ -13,6 +20,14 @@ type Search = {
 function App() {
   const [search, setSearch] = useState<Search | null>(null)
   const [status, setStatus] = useState('')
+  /** Kept here, so a new search (which remounts ShowResults) keeps it. */
+  const [filterState, setFilterState] = useState<FilterState>(() =>
+    readFilterState(window.location.search),
+  )
+
+  useEffect(() => {
+    writeFilterState(filterState)
+  }, [filterState])
 
   function handleSearch(query: string) {
     setSearch((prev) => ({ query, id: (prev?.id ?? 0) + 1 }))
@@ -43,6 +58,15 @@ function App() {
         key={search ? `search-${search.id}` : 'catalog'}
         query={search?.query ?? null}
         onStatusChange={setStatus}
+        filters={filterState.filters}
+        sort={filterState.sort}
+        onFiltersChange={(filters) =>
+          setFilterState((prev) => ({ ...prev, filters }))
+        }
+        onSortChange={(sort) => setFilterState((prev) => ({ ...prev, sort }))}
+        onReset={() =>
+          setFilterState({ filters: DEFAULT_FILTERS, sort: DEFAULT_SORT })
+        }
       />
       <footer className="mt-10 text-sm text-muted-foreground">
         Data from{' '}
