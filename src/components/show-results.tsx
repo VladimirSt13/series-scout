@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { AlertCircle, Loader2 } from 'lucide-react'
 
 import { ShowCard } from '@/components/show-card'
+import { ShowDetailsDialog } from '@/components/show-details-dialog'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -94,6 +95,11 @@ export function ShowResults({ query, onStatusChange }: ShowResultsProps) {
   const [loadMore, setLoadMore] = useState<LoadMoreState>({ status: 'idle' })
   /** Changes on "Try again", so the effect runs the request again. */
   const [attempt, setAttempt] = useState(0)
+  /** The last opened show. It stays set while the dialog closes. */
+  const [selected, setSelected] = useState<Show | null>(null)
+  const [dialogOpen, setDialogOpen] = useState(false)
+  /** The card button that opened the dialog; it gets focus back on close. */
+  const dialogTriggerRef = useRef<HTMLElement | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const endRef = useRef<HTMLParagraphElement>(null)
   const loadMoreController = useRef<AbortController | null>(null)
@@ -136,6 +142,12 @@ export function ShowResults({ query, onStatusChange }: ShowResultsProps) {
     setAttempt((value) => value + 1)
     // The focused "Try again" button disappears; keep focus in the results area.
     containerRef.current?.focus({ preventScroll: true })
+  }
+
+  function openDetails(show: Show, trigger: HTMLElement) {
+    dialogTriggerRef.current = trigger
+    setSelected(show)
+    setDialogOpen(true)
   }
 
   async function handleLoadMore() {
@@ -217,10 +229,16 @@ export function ShowResults({ query, onStatusChange }: ShowResultsProps) {
           <ul className={GRID_CLASS}>
             {results.shows.map((show) => (
               <li key={show.id} className={CARD_ITEM_CLASS}>
-                <ShowCard show={show} />
+                <ShowCard show={show} onSelect={openDetails} />
               </li>
             ))}
           </ul>
+          <ShowDetailsDialog
+            show={selected}
+            open={dialogOpen}
+            onOpenChange={setDialogOpen}
+            triggerRef={dialogTriggerRef}
+          />
 
           {loadMore.status === 'error' && (
             <Alert variant="destructive" className="mt-6">

@@ -334,3 +334,106 @@ User decisions:
 - Tabs stay in sync: `ThemeToggle` listens to the `storage` event. A choice saved or removed in another tab applies at once, and the button label follows it.
 - On mount, `ThemeToggle` applies the effective theme once. This catches an OS theme change between the inline script and the React mount.
 - No `matchMedia` (some webviews and test environments): the inline script and `getSystemTheme` fall back to light, and the inline script cannot throw.
+
+## Feature 4
+
+### Prompt
+
+Реалізуй відкриття модального вікна з детальною інформацією про серіал при кліку на його картку в каталозі (візьми за зразок наявний компонент картки серіалу та розшир наявні типи й функції клієнта TVMaze, що вже є в проєкті; для самої модалки використай компонент Dialog з shadcn/ui або доступний семантичний діалог у стилі поточного UI та палітри світлої/темної теми). У модальному вікні відобрази: постер (з fallback-заглушкою, якщо зображення відсутнє), назву серіалу, очищений від HTML-тегів повний опис (summary), рейтинг, статус, дати прем'єри та завершення (якщо є), жанри, мову, середню тривалість епізоду (runtime / averageRuntime), телемережу або стримінгову платформу (network / webChannel), посилання на сторінку шоу на TVMaze (url), а також додатково підвантажувані з TVMaze API (/shows/:id/cast та /shows/:id/seasons або через embed) акторський склад (ім'я актора, роль/персонаж і фото з fallback-заглушкою) і список сезонів (номер сезону, кількість епізодів або роки виходу). Для підвантаження додаткових даних у модалці покажи локальний індикатор завантаження, коректно оброби можливу помилку запиту та скасовуй/ігноруй застарілі запити при швидкому перемиканні між картками. Усі тексти інтерфейсу та підписи полів мають бути англійською мовою, а поля без значень — коректно приховуватися або мати явний fallback без відображення undefined, null чи порожніх рядків.
+Готово, коли клік на будь-яку картку серіалу відкриває модальне вікно з детальною інформацією, акторським складом і сезонами вибраного елемента, вікно коректно закривається кнопкою закриття, натисканням клавіші Esc та кліком по оверлею поза межами вікна, у модалці немає значень undefined, null і порожніх полів (навіть для серіалів із неповними даними, без акторів чи сезонів), стани завантаження та помилки для додаткових даних коректно відображаються, а фокус і прокрутка сторінки поводяться коректно в обох темах; перевіряється запуском dev-сервера, візуальним оглядом у браузері на кількох картках (зокрема з неповними даними), перевіркою всіх трьох способів закриття модального вікна та прогоном build і lint.
+Перевір результат у браузері: покажи, що перевірив, що побачив і чого не перевірив.
+Якщо в консолі є помилки, наведи їх.
+Перед планом спитай мене про все, що незрозуміло.
+Після затвердження плану спершу створи в NOTES.md розділ «Feature 4» з підрозділами Prompt, Plan changes і Plan.
+У Prompt встав цей промпт без змін.
+У Plan changes перелічи українською, що я просив змінити в плані, або напиши None.
+У Plan встав затверджений план без змін, тільки зроби його заголовки на три рівні нижчими.
+
+### Plan changes
+
+None
+
+### Plan
+
+#### Plan: show details modal with cast and seasons
+
+##### Context
+
+The catalog shows cards (`src/components/show-card.tsx`), but a card does nothing on click. We need a modal with full show details, cast and seasons. The cast and seasons come from an extra TVMaze request. The modal must close with the close button, Esc and an overlay click. It must never show `undefined`, `null` or empty fields. It must work in both themes, with correct focus and page scroll.
+
+The catalog and search responses already contain the full show object (`url`, `language`, `ended`, `runtime`, `averageRuntime`, `network`, `webChannel`). So the main details are shown at once from the card data. Only cast and seasons need a request.
+
+User decisions:
+
+- Cast and seasons load with one request: `GET /shows/:id?embed[]=cast&embed[]=seasons`. One loading state and one error state.
+- The whole card opens the modal (click anywhere; Tab + Enter/Space).
+- The cast shows the first 12 people, then a "Show all N" button expands the list.
+- All UI text is in English.
+
+##### Steps
+
+1. Write the `Feature 4` section in `NOTES.md` (Prompt, Plan changes, Plan), as the prompt requires.
+2. Add the shadcn Dialog: `npx shadcn@latest add dialog` → `src/components/ui/dialog.tsx`. It uses the `radix-ui` package that is already installed; no new npm package is expected. If the CLI wants to add one, I stop and ask. The import of `cn` is changed to `from 'cn'`, like in the other `ui` files.
+3. `src/lib/tvmaze.ts`:
+   - Extend `Show` with `url: string`, `language: string | null`, `ended: string | null`, `runtime: number | null`, `averageRuntime: number | null`, `network: { name: string; country: { name: string } | null } | null`, `webChannel: { name: string } | null`.
+   - New types `CastMember` (`person { id, name, image }`, `character { id, name, image }`) and `Season` (`id`, `number`, `name`, `episodeOrder: number | null`, `premiereDate: string | null`, `endDate: string | null`).
+   - New `fetchShowExtras(id, signal): Promise<{ cast: CastMember[]; seasons: Season[] }>` using the existing `request()`. A missing or non-array `_embedded.cast` / `_embedded.seasons` becomes `[]`. A response that is not an object throws `unexpectedResponse`.
+4. `src/components/show-card.tsx`:
+   - New prop `onSelect: (show: Show) => void`.
+   - HTML does not allow `<h2>` and `<ul>` inside `<button>`. So the card gets `relative`, and a `<button type="button">` covers the whole card (`absolute inset-0`), with `aria-label="View details: {name}"` and `aria-haspopup="dialog"`. Click anywhere opens the modal; the heading and genre list keep their semantics. Hover style and a visible focus ring on the card (`has-focus-visible:ring-…` with the `ring` token).
+   - Export the existing `Poster` as `ShowPoster` so the modal reuses it (same "No poster" fallback).
+5. New `src/components/show-details-dialog.tsx`:
+   - Props: `show: Show | null`, `open`, `onOpenChange`. shadcn `Dialog` + `DialogContent` (`sm:max-w-3xl`, `max-h-[90dvh] overflow-y-auto`), close button from shadcn (X, sr-only "Close").
+   - Top: poster (`ShowPoster`), `DialogTitle` with the name, and the details as a `<dl>`. A row is rendered only when it has a value:
+     - Rating (star + `8.5`), Status, Premiered, Ended (dates formatted as "Jun 24, 2013" in UTC; an invalid date hides the row), Genres (badges), Language, Runtime (`runtime ?? averageRuntime` → "60 min"), Network ("HBO (United States)") or Streaming (`webChannel.name`).
+     - If the rating is missing, the row says "No rating" (as on the card).
+   - Summary: full plain text via `summaryToText`; fallback "No description available."
+   - Link "View on TVMaze" (`url`, `target="_blank"`, `rel="noreferrer"`, external-link icon), only when `url` is not empty.
+   - `DialogDescription` (sr-only): "Details, cast and seasons for {name}."
+   - Focus: on open, focus goes to the dialog container (`onOpenAutoFocus`), so it does not jump to the TVMaze link and the dialog starts at the top. On close, Radix returns focus to the card button.
+6. Extras section, in a child component with `key={show.id}`:
+   - `useEffect` with `AbortController` calls `fetchShowExtras`; state is set only in `then`/`catch`, and only when the signal is not aborted. A new show or closing the modal aborts the old request, so a slow old response can never replace new data.
+   - Loading: `Loader2` spinner + "Loading cast and seasons…" in a block with `aria-busy="true"`.
+   - Error: destructive `Alert` "Couldn't load cast and seasons" + the `TvmazeError` message (else a generic text) + "Try again" button (attempt counter, as in `show-results.tsx`).
+   - Cast (`<h3>` "Cast"): grid of photo (`person.image.medium`, else `character.image.medium`, else a muted block with the lucide `User` icon), actor name, and "as {character}" when the character name exists. First 12, then "Show all N" / "Show less". Empty: "No cast information."
+   - Seasons (`<h3>` "Seasons"): list of "Season {number}", "{n} episode(s)" (if `episodeOrder`), years "2013–2014" or "2013" (from the dates). Empty parts are skipped. Empty: "No season information."
+7. `src/components/show-results.tsx`:
+   - State `selected: Show | null` and `open: boolean`. Card `onSelect` sets both. `onOpenChange(false)` sets only `open`, so the content stays during the close animation.
+   - Render one `<ShowDetailsDialog>` next to the grid.
+   - A new search remounts `ShowResults`, which closes the modal.
+
+##### Verification
+
+- `npm run lint`, `npm run build`, `npm run format:check`.
+- No test framework in the project, so no automated tests.
+- `npm run dev`, then in Chrome (Claude in Chrome), in light and dark themes:
+  - Open several cards, including shows with incomplete data (no poster, no network, no cast or no seasons; I find them in the catalog or by search). Screenshots. Search the dialog text for "undefined", "null" and empty `<dd>` elements with JS.
+  - Close with the X button, with Esc and with a click on the overlay. After each close, focus is back on the card (`document.activeElement`).
+  - Scroll: while open, the page behind does not scroll (`body` has scroll lock); after closing, the scroll position is the same. A long dialog scrolls inside.
+  - Keyboard: Tab to a card, Enter and Space open it; Tab stays inside the dialog.
+  - Loading state: patch `window.fetch` with a 5 s delay for `/shows/:id?embed` → spinner. Error state: return 500 → alert; restore `fetch`, "Try again" → cast and seasons.
+  - Stale requests: delay only the first show's request, open it, close, open a second show → the second show's data stays after the first response arrives; check aborted requests in the network log.
+  - "Show all N" on a show with more than 12 cast members.
+  - Read the browser console and report errors.
+- Not checked: other browsers, real screen readers, touch devices.
+
+##### Decisions made without asking
+
+- The card trigger is a full-size overlay button, not a `<button>` around the content, because HTML does not allow headings and lists inside a button. The behaviour is the same as the chosen option.
+- The modal shows the card data at once; only cast and seasons wait for the request.
+- No cache of the extras: reopening a show requests it again (one small request).
+- No URL change (no `?show=id` deep link).
+- Dates are formatted in English (`en`), as all UI text.
+
+### Changes during implementation
+
+- Focus return: Radix returns focus only to its own `DialogTrigger`, and this dialog has none. Without a fix, focus went to `<body>` after closing. Now the card passes its button to `onSelect`, `ShowResults` keeps it in `dialogTriggerRef`, and the dialog focuses it in `onCloseAutoFocus`.
+- The card focus ring uses `ring-2 ring-foreground` instead of `ring-ring/50`. The `ring` token at 50% was hard to see on the light background.
+
+### Changes after code review
+
+- A cast entry without `character` no longer crashes the page. `CastMember.character` is now nullable in `src/lib/tvmaze.ts`, and `CastPhoto` reads `member.character?.image`.
+- "Try again" in the cast/seasons error moves focus to the dialog scroll area, because the button disappears.
+- Screen readers: the extras section has a short live-region text (`role="status"`): "Loading cast and seasons…", "Cast and seasons loaded." or the error. The cast list itself is not in a live region, so it is not read aloud.
+- Repeated genres are removed (`new Set`) in the dialog and on the card, so React keys are unique. The card bug existed before Feature 4.
+- `formatDate` hides dates that do not exist, such as "2013-02-30". `Date.UTC` used to roll them over to the next month.

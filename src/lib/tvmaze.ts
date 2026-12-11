@@ -13,6 +13,45 @@ export type Show = {
   /** HTML. */
   summary: string | null
   image: { medium: string; original: string } | null
+  /** The show page on tvmaze.com. */
+  url: string
+  language: string | null
+  /** ISO date. */
+  ended: string | null
+  /** Minutes. */
+  runtime: number | null
+  /** Minutes. */
+  averageRuntime: number | null
+  /** A TV network, for example HBO. */
+  network: { name: string; country: { name: string } | null } | null
+  /** A streaming service, for example Netflix. */
+  webChannel: { name: string } | null
+}
+
+type Image = { medium: string; original: string } | null
+
+/** One cast entry: an actor and the character they play. */
+export type CastMember = {
+  person: { id: number; name: string; image: Image }
+  /** Can be missing in the API data, so check it before use. */
+  character: { id: number; name: string | null; image: Image } | null
+}
+
+export type Season = {
+  id: number
+  number: number
+  name: string | null
+  /** Number of episodes; null when TVMaze does not know it yet. */
+  episodeOrder: number | null
+  /** ISO date. */
+  premiereDate: string | null
+  /** ISO date. */
+  endDate: string | null
+}
+
+export type ShowExtras = {
+  cast: CastMember[]
+  seasons: Season[]
 }
 
 export class TvmazeError extends Error {
@@ -92,6 +131,27 @@ export async function searchShows(
   return (results as { score: number; show: Show }[]).map(
     (result) => result.show,
   )
+}
+
+/** Loads the cast and the seasons of one show in a single request. */
+export async function fetchShowExtras(
+  id: number,
+  signal?: AbortSignal,
+): Promise<ShowExtras> {
+  const show = await request<unknown>(
+    `/shows/${id}?embed[]=cast&embed[]=seasons`,
+    signal,
+  )
+  if (typeof show !== 'object' || show === null) {
+    throw unexpectedResponse(200)
+  }
+  const embedded = (show as { _embedded?: Record<string, unknown> })._embedded
+  const cast = embedded?.cast
+  const seasons = embedded?.seasons
+  return {
+    cast: Array.isArray(cast) ? (cast as CastMember[]) : [],
+    seasons: Array.isArray(seasons) ? (seasons as Season[]) : [],
+  }
 }
 
 /** Converts the HTML summary to plain text without rendering it. */
