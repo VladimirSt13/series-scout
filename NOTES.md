@@ -561,3 +561,12 @@ User decisions:
 ### Search "Load more" removed
 
 - At the user's request, search mode has no "Load more" again: a search shows only the (up to 10) TVMaze results. The catalog scan, its hint text, the request gap and `nameMatchesQuery` were removed. The catalog "Load more" works as before.
+
+## Deployment
+
+The app is published with GitHub Pages: https://vladimirst13.github.io/series-scout/
+
+- `vite.config.ts` sets `base: '/series-scout/'`, because a project page is served under the repository name.
+- `.github/workflows/deploy.yml` builds the app (`npm ci`, `npm run build`) and deploys `dist/` on every push to `main` (and on manual `workflow_dispatch`). It follows the example in the Vite docs (https://vite.dev/guide/static-deploy#github-pages); the actions are pinned to commit SHAs.
+- One-time setting in the repository: Settings → Pages → Build and deployment → Source: GitHub Actions. Without it, Pages serves the source `index.html` from `main`, and the page is blank (`/src/main.tsx` returns 404).
+- With `base`, the local dev server also uses the path: http://localhost:5173/series-scout/.

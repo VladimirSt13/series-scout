@@ -6,6 +6,8 @@ import { defineConfig } from 'vite'
 
 // https://vite.dev/config/
 export default defineConfig({
+  // GitHub Pages serves the app at https://vladimirst13.github.io/series-scout/.
+  base: '/series-scout/',
   plugins: [
     react(),
     babel({ presets: [reactCompilerPreset()] }),
