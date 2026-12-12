@@ -1,6 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { flushSync } from 'react-dom'
 import { AlertCircle, Loader2, RotateCcw } from 'lucide-react'
+import { useWindowVirtualizer } from '@tanstack/react-virtual'
 
 import { FilterPanel } from '@/components/filter-panel'
 import { ShowCard } from '@/components/show-card'
@@ -27,6 +35,8 @@ import {
 
 const GRID_CLASS = 'grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4'
 const SKELETON_COUNT = 8
+const ESTIMATED_ROW_SIZE = 560
+const NO_SHOWS: Show[] = []
 const NO_OPTIONS: FilterOptions = {
   genres: [],
   statuses: [],
@@ -39,6 +49,17 @@ const NO_OPTIONS: FilterOptions = {
  */
 const CARD_ITEM_CLASS =
   '[content-visibility:auto] [contain-intrinsic-size:auto_480px]'
+
+function subscribeToGridColumns(onChange: () => void) {
+  window.addEventListener('resize', onChange)
+  return () => window.removeEventListener('resize', onChange)
+}
+
+function getGridColumns() {
+  if (window.innerWidth >= 1024) return 4
+  if (window.innerWidth >= 640) return 3
+  return 2
+}
 
 type ResultsState =
   | { status: 'loading' }
@@ -155,11 +176,36 @@ export function ShowResults({
   /** The card button that opened the dialog; it gets focus back on close. */
   const dialogTriggerRef = useRef<HTMLElement | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
+  const gridRef = useRef<HTMLUListElement>(null)
   const endRef = useRef<HTMLParagraphElement>(null)
   const loadMoreController = useRef<AbortController | null>(null)
+  const [scrollMargin, setScrollMargin] = useState(0)
+  const columns = useSyncExternalStore(
+    subscribeToGridColumns,
+    getGridColumns,
+    () => 2,
+  )
 
-  const loadedShows = results.status === 'success' ? results.shows : []
-  const visibleShows = sortShows(filterShows(loadedShows, filters), sort)
+  const loadedShows = results.status === 'success' ? results.shows : NO_SHOWS
+  const visibleShows = useMemo(
+    () => sortShows(filterShows(loadedShows, filters), sort),
+    [filters, loadedShows, sort],
+  )
+  const showRows = useMemo(() => {
+    const rows: Show[][] = []
+    for (let index = 0; index < visibleShows.length; index += columns) {
+      rows.push(visibleShows.slice(index, index + columns))
+    }
+    return rows
+  }, [columns, visibleShows])
+  const rowVirtualizer = useWindowVirtualizer({
+    count: showRows.length,
+    estimateSize: () => ESTIMATED_ROW_SIZE,
+    getItemKey: (index) => showRows[index]?.[0]?.id ?? index,
+    overscan: 3,
+    scrollMargin,
+  })
+  const virtualRows = rowVirtualizer.getVirtualItems()
   const filtered = hasActiveFilter(filters)
   const options =
     results.status === 'success' ? getFilterOptions(results.shows) : NO_OPTIONS
@@ -175,6 +221,28 @@ export function ShowResults({
   useEffect(() => {
     onStatusChange(message)
   }, [message, onStatusChange])
+
+  useLayoutEffect(() => {
+    function updateScrollMargin() {
+      const grid = gridRef.current
+      if (!grid) return
+      const next = window.scrollY + grid.getBoundingClientRect().top
+      setScrollMargin((current) => (current === next ? current : next))
+    }
+
+    updateScrollMargin()
+    window.addEventListener('resize', updateScrollMargin)
+    const resizeObserver =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(updateScrollMargin)
+    if (containerRef.current) resizeObserver?.observe(containerRef.current)
+
+    return () => {
+      window.removeEventListener('resize', updateScrollMargin)
+      resizeObserver?.disconnect()
+    }
+  }, [columns, results.status, visibleShows.length])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -337,12 +405,48 @@ export function ShowResults({
                         filtered ? results.shows.length : null,
                       )}
                     </p>
-                    <ul className={GRID_CLASS}>
-                      {visibleShows.map((show) => (
-                        <li key={show.id} className={CARD_ITEM_CLASS}>
-                          <ShowCard show={show} onSelect={openDetails} />
-                        </li>
-                      ))}
+                    <ul
+                      ref={gridRef}
+                      aria-label={query ? 'Search results' : 'Show catalog'}
+                      className="relative m-0 list-none p-0"
+                      style={{ height: rowVirtualizer.getTotalSize() }}
+                    >
+                      {virtualRows.map((virtualRow) => {
+                        const rowShows = showRows[virtualRow.index] ?? []
+                        const firstShowIndex = virtualRow.index * columns
+
+                        return (
+                          <li
+                            key={virtualRow.key}
+                            aria-label={`Shows ${firstShowIndex + 1} to ${firstShowIndex + rowShows.length}`}
+                            data-index={virtualRow.index}
+                            ref={rowVirtualizer.measureElement}
+                            className="absolute top-0 left-0 w-full pb-4"
+                            style={{
+                              transform: `translateY(${virtualRow.start - scrollMargin}px)`,
+                            }}
+                          >
+                            <ul
+                              aria-label={`Shows ${firstShowIndex + 1} to ${firstShowIndex + rowShows.length}`}
+                              className={GRID_CLASS}
+                            >
+                              {rowShows.map((show, rowIndex) => (
+                                <li
+                                  key={show.id}
+                                  aria-posinset={firstShowIndex + rowIndex + 1}
+                                  aria-setsize={visibleShows.length}
+                                  className={CARD_ITEM_CLASS}
+                                >
+                                  <ShowCard
+                                    show={show}
+                                    onSelect={openDetails}
+                                  />
+                                </li>
+                              ))}
+                            </ul>
+                          </li>
+                        )
+                      })}
                     </ul>
                   </>
                 )}
